@@ -13,6 +13,7 @@ from vision import VisionStack
 from inference import InferenceEngine
 from guidance import GuidanceSystem
 from smoothing import TemporalSmoother
+from heatmap import SpatialProxy
 
 def draw_bars(img, metrics):
     """
@@ -85,7 +86,10 @@ def main():
     vision = VisionStack()
     inference = InferenceEngine(ASSETS_DIR)
     guidance = GuidanceSystem()
-    smoother = TemporalSmoother(window_size=10) # Smooth over 10 frames
+    smoother = TemporalSmoother(window_size=10)
+    spatial = SpatialProxy()
+    
+    show_heatmap = False # Toggle state
     
     # Try open webcam
     cap = cv2.VideoCapture(0)
@@ -108,11 +112,15 @@ def main():
         start_t = time.time()
         
         # 1. Vision Features
-        features = vision.process_frame(frame)
-        if features is None:
+        start_vis = time.time()
+        vision_out = vision.process_frame(frame)
+        if vision_out is None:
             continue
+        features = vision_out['features']
+        maps = vision_out['maps']
             
         # 2. Perceptual Inference
+        start_inf = time.time()
         raw_metrics = inference.predict(features)
         metrics = smoother.update(raw_metrics)
         
@@ -120,17 +128,33 @@ def main():
         suggestions = guidance.generate_suggestions(metrics, features)
         
         # 4. Visualization
+        # Heatmap Overlay (v0.2)
+        if show_heatmap:
+            heatmap_color = spatial.generate_heatmap(maps, metrics)
+            heatmap_resized = cv2.resize(heatmap_color, (frame.shape[1], frame.shape[0]))
+            # Blend
+            frame = cv2.addWeighted(frame, 0.7, heatmap_resized, 0.3, 0)
+            # Label
+            cv2.putText(frame, "Approx. Attention Proxy (v0.2)", (frame.shape[1]-250, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+        
         draw_bars(frame, metrics)
         draw_overlay(frame, features, suggestions)
         
         # Latency Stats
-        dt = (time.time() - start_t) * 1000
-        cv2.putText(frame, f"Latency: {dt:.1f}ms", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        end_t = time.time()
+        dt = (end_t - start_t) * 1000
+        fps = 1.0 / (end_t - start_t + 1e-6)
+        
+        cv2.putText(frame, f"Latency: {dt:.1f}ms ({fps:.1f} FPS)", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        cv2.putText(frame, "[H] Toggle Heatmap  [Q] Quit", (10, frame.shape[0]-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
         
         cv2.imshow('MSPI-Tiny Assistant', frame)
         
-        if cv2.waitKey(1) & 0xFF == ord('q'):
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord('q'):
             break
+        elif key == ord('h'):
+            show_heatmap = not show_heatmap
             
     cap.release()
     cv2.destroyAllWindows()

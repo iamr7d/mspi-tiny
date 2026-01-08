@@ -93,13 +93,61 @@ class VisionStack:
         center_crop = small_gray[40:80, 60:100]
         bg_contrast = (np.mean(small_gray) - np.mean(center_crop)) / 255.0
         
+        # --- A2. Spatial Probability Maps (Normalized [0,1]) ---
+        h, w = small_gray.shape
+        
+        # 1. Edge Map
+        s_edges = edges.astype(np.float32) / 255.0
+        
+        # 2. Motion Map
+        if self.prev_small_gray is not None:
+             diff_f = cv2.absdiff(small_gray, self.prev_small_gray).astype(np.float32) / 255.0
+             s_motion = cv2.GaussianBlur(diff_f, (5, 5), 0) # Smooth noise
+        else:
+             s_motion = np.zeros((h, w), dtype=np.float32)
+             
+        # 3. Face/Subject Map
+        s_face = np.zeros((h, w), dtype=np.float32)
+        if found_subject:
+             # Draw gaussian at face location
+             # cx, cy, fw, fh from above
+             # Normalized coords were calculated, need pixel coords again?
+             # Yes: cx, cy are pixel coords in 160x120 space
+             # Create a simple gaussian blob
+             sigma_x = fw / 2.0
+             sigma_y = fh / 2.0
+             
+             # Grid
+             y_grid, x_grid = np.ogrid[:h, :w]
+             # (x - cx)^2 / 2sig^2
+             gauss = np.exp(-((x_grid - cx)**2 / (2 * sigma_x**2) + (y_grid - cy)**2 / (2 * sigma_y**2)))
+             s_face = gauss
+             
+        # 4. Center Prior
+        # Static gaussian at center
+        if not hasattr(self, 's_center'):
+             cx_c, cy_c = w/2, h/2
+             sigma = min(w, h) / 3.0
+             y_grid, x_grid = np.ogrid[:h, :w]
+             self.s_center = np.exp(-((x_grid - cx_c)**2 / (2 * sigma**2) + (y_grid - cy_c)**2 / (2 * sigma**2)))
+             
         return {
-            "brightness": brightness,
-            "bg_contrast": bg_contrast,
-            "edge_density": edge_density,
-            "face_area": face_area,
-            "face_dist": face_dist,
-            "face_present": face_present,
-            "motion_mean": motion_mean,
-            "motion_std": motion_std
+            # Features (for inference)
+            "features": {
+                "brightness": brightness,
+                "bg_contrast": bg_contrast,
+                "edge_density": edge_density,
+                "face_area": face_area,
+                "face_dist": face_dist,
+                "face_present": face_present,
+                "motion_mean": motion_mean,
+                "motion_std": motion_std
+            },
+            # Maps (for spatial proxy v0.2)
+            "maps": {
+                "s_face": s_face,
+                "s_motion": s_motion,
+                "s_edges": s_edges,
+                "s_center": self.s_center
+            }
         }
