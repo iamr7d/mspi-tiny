@@ -1,0 +1,19 @@
+conflict_rule: 0.5 * motion + 0.5 * edge_density
+inputs:
+- brightness
+- edge_density
+- face_area
+- face_dist
+- motion
+models:
+  dispersion: model_dispersion.pkl
+  dominance: model_dominance.pkl
+normalization:
+  dispersion_min: 9.699295
+  dispersion_scale: 3.749017150000002
+  dominance_min: 2.5642537e-06
+  dominance_scale: 0.00020471097960000009
+thresholds:
+  conflict_high: 0.6
+  dispersion_high: 0.7
+  dominance_low: 0.3
